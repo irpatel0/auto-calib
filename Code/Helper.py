@@ -84,3 +84,27 @@ def computeK(b):
          [0, beta, v_0],
          [0, 0, 1]]
     )
+
+def computeExtrinsics(K, H):
+
+    lambd = 1 / np.linalg.norm(np.dot(np.linalg.inv(K), H[:, 0]))
+
+    r1 = (np.dot(np.linalg.inv(K), H[:, 0])) * lambd
+    r2 = (np.dot(np.linalg.inv(K), H[:, 1])) * lambd
+    t = (np.dot(np.linalg.inv(K), H[:, 2])) * lambd
+
+    return np.array([r1, r2, t])
+
+
+#We should compute the extrinsics per image and pass it as a tuple of (imageCorners, H)
+def computeGeometricError(params, images):
+
+    f_x, f_y, c_x, c_y, k1, k2 = params
+
+    K = np.array(
+        [[f_x, 0, c_x],
+         [0, f_y, c_y],
+         [0, 0, 1]]
+    )
+
+    #Get the actual Rotation
