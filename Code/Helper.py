@@ -127,6 +127,3 @@ def computeGeometricError(params, cornerSet, extrinsics):
             cornerIdx+=1
 
     return np.array(res)
-
-    
-#a
