@@ -129,4 +129,4 @@ def computeGeometricError(params, cornerSet, extrinsics):
     return np.array(res)
 
     
-    
+#a
