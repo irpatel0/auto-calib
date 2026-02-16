@@ -2,6 +2,7 @@ import cv2
 import numpy as np
 
 globalPoints = [(y, x) for y in range(9) for x in range(6)]
+M = np.array([[y, x, 1] for y, x in globalPoints])
 
 
 def getImageCoords(img):
@@ -106,8 +107,6 @@ def computeGeometricError(params, cornerSet, extrinsics):
          [0, 0, 1]]
     )
 
-    M = np.array([[y, x, 1] for y, x in globalPoints])
-
     res = []
     for idx in range(len(cornerSet)):
         cornerIdx = 0
@@ -127,3 +126,16 @@ def computeGeometricError(params, cornerSet, extrinsics):
             cornerIdx+=1
 
     return np.array(res)
+
+def Estimate2DPoint(img, K, corners, extrinsic):
+
+    cornerIdx = 0
+    for corner in corners:
+        u, v, s = np.dot(np.dot(K, extrinsic), np.transpose(M[cornerIdx]))
+        u, v = (u/s, v/s)
+
+        cv2.circle(img, (int(round(u)), int(round(v))), 10, (0, 255, 0), -1)
+
+        cornerIdx+=1
+
+    return img

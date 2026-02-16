@@ -1,17 +1,24 @@
 import numpy as np
 import cv2
+import argparse
 import scipy.optimize as sc
 import Helper
 import os
 
 
 def main():
+    Parser = argparse.ArgumentParser()
+    Parser.add_argument('--imagesFolder', default='Calibration_Imgs', help='Folder with calibration images, Default:Calibration_Imgs')
+    Args = Parser.parse_args()
 
-    #For each image get the H that goes from world coords to image coords
+    image_folder = Args.imagesFolder
+
+
+    #For each image get the H that goes from world plane to image plane
     Hs = []
 
-    filenames = [f for f in os.listdir("Calibration_Imgs") if f.endswith(".jpg")]
-    images = [cv2.imread(os.path.join("Calibration_Imgs", f)) for f in filenames]
+    filenames = [f for f in os.listdir(image_folder) if f.endswith(".jpg")]
+    images = [cv2.imread(os.path.join(image_folder, f)) for f in filenames]
 
     #We want to pair each images corners & H together for use during optimization
     imageCornerSet = []
@@ -43,22 +50,37 @@ def main():
 
     params = np.array([f_x, f_y, c_x, c_y, 0, 0])
 
-    refined_params = sc.least_squares(
+    results = sc.least_squares(
         Helper.computeGeometricError,
         params,
         args=(imageCornerSet, extrinsics)
     )
 
-    print(params)
-    print(refined_params.x)
+    #Avg pixel error
+    RMS_error = np.sqrt(2 * results.cost / len(results.fun))
+    print(f"RMS Error: {RMS_error:.4f} pixels")
 
-    print(np.sum(Helper.computeGeometricError(params, imageCornerSet, extrinsics)))
-    print(np.sum(Helper.computeGeometricError(refined_params.x, imageCornerSet, extrinsics)))
+    refined_params = results.x
+    print(f"f_x: {refined_params[0]:.0f}, f_y: {refined_params[1]:.0f}, c_x: {refined_params[2]:.0f}, c_y: {refined_params[3]:.0f}, k_1: {refined_params[4]:.4f}, k_2: {refined_params[5]:.4f}")
 
-
-
+    #Contruct refined K
+    K = np.array(
+        [[refined_params[0], 0, refined_params[2]],
+         [0, refined_params[1], refined_params[3]],
+         [0, 0, 1]])
+    
+    k_coeffs = np.array([refined_params[4], refined_params[5], 0, 0, 0])
+    
+    #Undistort each image and reproject the corners onto the rectified image
+    markIdx = 0
+    for img in images:
+        undistorted_img = cv2.undistort(img, K, k_coeffs)
+        markedImg = Helper.Estimate2DPoint(undistorted_img, 
+                                           K,
+                                           imageCornerSet[markIdx], 
+                                           extrinsics[markIdx])
+        cv2.imwrite(f"Results/Calibration_Photo_{markIdx+1}.jpg", markedImg)
+        markIdx+=1
 
 if __name__ == "__main__":
     main()
-
-#a
