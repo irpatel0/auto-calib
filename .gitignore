@@ -1,3 +1,10 @@
 __pycache__/
-Calibration_Imgs/
-Results/
+*.py[cod]
+.venv/
+venv/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+/Calibration_Imgs/
+/Results/

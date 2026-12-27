@@ -1,86 +1,92 @@
-import numpy as np
-import cv2
 import argparse
+import sys
+from pathlib import Path
+
+import cv2
+import numpy as np
 import scipy.optimize as sc
+
 import Helper
-import os
+
+
+def loadViews(folder):
+    views = []
+    for path in sorted(folder.iterdir()):
+        if not path.is_file() or path.suffix.lower() not in {".jpg", ".jpeg", ".png"}:
+            continue
+        img = cv2.imread(str(path))
+        if img is None:
+            print(f"Skipping {path.name}. Could not read image.", file=sys.stderr)
+            continue
+        if min(img.shape[:2]) < 16:
+            print(f"Skipping {path.name}. Image is too small.", file=sys.stderr)
+            continue
+        corners = Helper.getImageCoords(img)
+        if corners is None:
+            print(f"Skipping {path.name}. Could not find all 54 corners.", file=sys.stderr)
+            continue
+        if views and img.shape != views[0][0].shape:
+            raise ValueError("All calibration images must have the same dimensions.")
+        views.append((img, corners))
+
+    if len(views) < 3:
+        raise ValueError(f"Found {len(views)} usable images. Provide at least 3 different checkerboard views.")
+    return zip(*views)
+
+
+def calibrate(imageCornerSet):
+    # Map the calibration target to each image plane.
+    Hs = [Helper.computeHomography(corners) for corners in imageCornerSet]
+    b = Helper.computeB(Hs)
+    with np.errstate(divide="raise", invalid="raise"):
+        K = Helper.computeK(b)
+        extrinsics = [Helper.computeExtrinsics(K, H) for H in Hs]
+
+    # Refine the intrinsics and radial distortion with the extrinsics held fixed.
+    params = [K[0, 0], K[1, 1], K[0, 2], K[1, 2], 0, 0]
+    results = sc.least_squares(
+        Helper.computeGeometricError, params, args=(imageCornerSet, extrinsics)
+    )
+    if not results.success:
+        raise ValueError(results.message)
+
+    fx, fy, cx, cy, k1, k2 = results.x
+    K = np.array([[fx, 0, cx], [0, fy, cy], [0, 0, 1]])
+    k_coeffs = np.array([k1, k2, 0, 0, 0])
+
+    squared_errors = results.fun.reshape(-1, 2) ** 2
+    print(f"RMS error per coordinate: {np.sqrt(squared_errors.mean()):.4f} pixels")
+    print(f"RMS error per corner: {np.sqrt(squared_errors.sum(axis=1).mean()):.4f} pixels")
+    print(f"f_x: {fx:.0f}, f_y: {fy:.0f}, c_x: {cx:.0f}, c_y: {cy:.0f}, "
+          f"k_1: {k1:.4f}, k_2: {k2:.4f}")
+    return K, k_coeffs, extrinsics
 
 
 def main():
-    Parser = argparse.ArgumentParser()
-    Parser.add_argument('--imagesFolder', default='Calibration_Imgs', help='Folder with calibration images, Default:Calibration_Imgs')
-    Args = Parser.parse_args()
+    parser = argparse.ArgumentParser(description="Calibrate a camera using a 10x7 checkerboard.")
+    parser.add_argument("--imagesFolder", type=Path, default=Path("Calibration_Imgs"),
+                        help="Folder with calibration images (default: Calibration_Imgs)")
+    folder = parser.parse_args().imagesFolder
+    if not folder.is_dir():
+        parser.error(f"Image folder does not exist or is not a directory: {folder}")
 
-    image_folder = Args.imagesFolder
+    try:
+        images, corners = loadViews(folder)
+        K, k_coeffs, extrinsics = calibrate(corners)
+        output = Path("Results")
+        output.mkdir(exist_ok=True)
+        for index, (img, points, pose) in enumerate(zip(images, corners, extrinsics), 1):
+            rectified = cv2.undistort(img, K, k_coeffs)
+            marked = Helper.Estimate2DPoint(rectified, K, points, pose)
+            path = output / f"Calibration_Photo_{index}.jpg"
+            if not cv2.imwrite(str(path), marked):
+                raise OSError(f"Could not save {path}")
+        print(f"Saved {len(images)} images in {output}.")
+    except (FloatingPointError, np.linalg.LinAlgError):
+        parser.error("Could not estimate camera parameters. Use different checkerboard orientations.")
+    except (OSError, ValueError, cv2.error) as error:
+        parser.error(str(error))
 
-
-    #For each image get the H that goes from world plane to image plane
-    Hs = []
-
-    filenames = [f for f in os.listdir(image_folder) if f.endswith(".jpg")]
-    images = [cv2.imread(os.path.join(image_folder, f)) for f in filenames]
-
-    #We want to pair each images corners & H together for use during optimization
-    imageCornerSet = []
-
-    for img in images:
-        imageCorners = Helper.getImageCoords(img)
-        H = Helper.computeHomography(imageCorners)
-        Hs.append(H)
-        imageCornerSet.append(imageCorners)
-
-    #Use Hs to solve for B
-    b = Helper.computeB(Hs)
-
-    #Use B to get K
-    K = Helper.computeK(b)
-    
-    #Get the extrinsics for each photo using K
-    extrinsics = []
-
-    for H in Hs:
-        Rt = Helper.computeExtrinsics(K, H)
-        extrinsics.append(Rt)
-
-    #Fine tune A with scipy
-    f_x = K[0, 0]
-    f_y = K[1, 1]
-    c_x = K[0, 2]
-    c_y = K[1, 2]
-
-    params = np.array([f_x, f_y, c_x, c_y, 0, 0])
-
-    results = sc.least_squares(
-        Helper.computeGeometricError,
-        params,
-        args=(imageCornerSet, extrinsics)
-    )
-
-    #Avg pixel error
-    RMS_error = np.sqrt(2 * results.cost / len(results.fun))
-    print(f"RMS Error: {RMS_error:.4f} pixels")
-
-    refined_params = results.x
-    print(f"f_x: {refined_params[0]:.0f}, f_y: {refined_params[1]:.0f}, c_x: {refined_params[2]:.0f}, c_y: {refined_params[3]:.0f}, k_1: {refined_params[4]:.4f}, k_2: {refined_params[5]:.4f}")
-
-    #Contruct refined K
-    K = np.array(
-        [[refined_params[0], 0, refined_params[2]],
-         [0, refined_params[1], refined_params[3]],
-         [0, 0, 1]])
-    
-    k_coeffs = np.array([refined_params[4], refined_params[5], 0, 0, 0])
-    
-    #Undistort each image and reproject the corners onto the rectified image
-    markIdx = 0
-    for img in images:
-        undistorted_img = cv2.undistort(img, K, k_coeffs)
-        markedImg = Helper.Estimate2DPoint(undistorted_img, 
-                                           K,
-                                           imageCornerSet[markIdx], 
-                                           extrinsics[markIdx])
-        cv2.imwrite(f"Results/Calibration_Photo_{markIdx+1}.jpg", markedImg)
-        markIdx+=1
 
 if __name__ == "__main__":
     main()

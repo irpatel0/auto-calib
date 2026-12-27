@@ -10,16 +10,13 @@ def getImageCoords(img):
     #cornerCoords is in col, row
     success, cornerCoords = cv2.findChessboardCorners(img, (6, 9))
 
-    if(not success):
-        print("not all corners found")
-
-    return cornerCoords
+    return cornerCoords if success else None
 
 
 
 def computeHomography(imageCorners):
     # We want Ah = 0
-    # Each match gives us 2 equations so we stack them to get 8 equations with 9 total unknowns (for the 3x3 H)
+    # Each of the 54 matches gives us two equations for the nine entries of H.
     A = []
     index = 0
     for corner in imageCorners:
@@ -61,6 +58,8 @@ def computeB(homographies):
         V.append(v12)
         V.append(v11-v22)
 
+    if np.linalg.matrix_rank(V) < 5:
+        raise ValueError("Use at least 3 different checkerboard orientations.")
     U, S, Vh = np.linalg.svd(np.asarray(V))
     b = Vh[-1]
 
