@@ -20,7 +20,7 @@ The estimated camera intrinsics and radial distortion coefficients for the 1512x
 | Principal point ($c_x$, $c_y$) | (762, 1365) pixels |
 | Radial distortion coefficients ($k_1$, $k_2$) | (0.0649, −0.3422) |
 
-The root mean square reprojection error on the 13 images was 0.6608 pixels per coordinate, or 0.9345 pixels per corner. The [report](Report.pdf) gives the error per coordinate and lists $c_x$ as 761 pixels. The program prints 762 pixels when rounded to the nearest pixel.
+The root mean square reprojection error on the 13 images was 0.6608 pixels per coordinate, or 0.9345 pixels per corner. The [report](report.pdf) gives the error per coordinate and lists $c_x$ as 761 pixels. The program prints 762 pixels when rounded to the nearest pixel.
 
 ## Camera Calibration
 
@@ -37,7 +37,7 @@ The homographies are used to approximate the camera intrinsic matrix $K$ and the
 
 The parameters are optimized using the SciPy optimization function, with the earlier approximations used as an initial guess. The extrinsics are held fixed while refining $f_x$, $f_y$, $c_x$, $c_y$, $k_1$, and $k_2$.
 
-The derivation and the reprojected corners for all 13 images are included in the [report](Report.pdf).
+The derivation and the reprojected corners for all 13 images are included in the [report](report.pdf).
 
 ## Installation
 
